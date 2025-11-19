@@ -1,0 +1,39 @@
+# macOS-optimized requirements for Healthcare Analytics
+# Use this file if regular requirements.txt fails on macOS
+
+# AWS and cloud services
+boto3==1.35.0
+awswrangler==3.8.0
+
+# Data processing (use versions with pre-built wheels for Apple Silicon)
+pandas==2.2.3
+numpy==1.26.4
+
+# Database connectivity - use binary version specifically for macOS
+psycopg2-binary==2.9.9
+
+# Core framework
+sqlalchemy==2.0.23
+pydantic==2.5.2
+
+# Development and testing
+pytest==7.4.3
+pytest-cov==4.1.0
+black==24.3.0
+flake8==7.0.0
+mypy==1.8.0
+
+# Utilities
+python-dotenv==1.0.0
+structlog==23.2.0
+typer==0.9.0
+rich==13.7.0
+
+# Data quality and validation
+great-expectations==0.18.8
+
+# Distributed computing - install separately if needed
+# dask[dataframe]==2024.5.0
+
+# Arrow format - may need special handling on Apple Silicon
+# pyarrow==16.1.0

@@ -1,0 +1,56 @@
+{
+  "aws": {
+    "region": "us-east-1",
+    "endpoint_url": "http://localhost:9000",
+    "scripts_bucket": "healthcare-scripts-local",
+    "data_bucket": "healthcare-data-local",
+    "temp_bucket": "healthcare-temp-local",
+    "logs_bucket": "healthcare-logs-local",
+    "athena_database": "healthcare_analytics_local",
+    "athena_results_bucket": "healthcare-athena-results-local",
+    "athena_workgroup": "healthcare-analytics-local"
+  },
+  "database": {
+    "type": "postgresql",
+    "host": "localhost",
+    "port": 5432,
+    "database": "healthcare_analytics",
+    "username": "postgres",
+    "password": "healthcare_dev_password",
+    "pool_size": 5,
+    "max_overflow": 10,
+    "pool_timeout": 30,
+    "pool_recycle": 3600,
+    "echo": false
+  },
+  "processing": {
+    "n_workers": 2,
+    "threads_per_worker": 2,
+    "memory_limit": "2GB",
+    "chunk_size": 10000,
+    "enable_monitoring": true
+  },
+  "logging": {
+    "level": "DEBUG",
+    "format": "json",
+    "file_path": "logs/healthcare_analytics_local.log",
+    "max_file_size": "50MB",
+    "backup_count": 3
+  },
+  "data_quality": {
+    "enable_validation": true,
+    "expectation_suites": [
+      "healthcare_claims",
+      "healthcare_patients",
+      "healthcare_providers"
+    ],
+    "validation_threshold": 0.90
+  },
+  "security": {
+    "encrypt_at_rest": false,
+    "encrypt_in_transit": false,
+    "enable_audit_logging": true,
+    "data_retention_days": 30
+  },
+  "environment": "local"
+}

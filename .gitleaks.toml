@@ -1,0 +1,107 @@
+# GitLeaks configuration for healthcare analytics project
+title = "Healthcare Analytics GitLeaks Configuration"
+
+# Healthcare-specific patterns
+[[rules]]
+id = "healthcare-patient-id"
+description = "Healthcare Patient ID Pattern"
+regex = '''(?i)(patient.?id|mrn|medical.?record).{0,20}[:\s=].{0,10}[0-9]{6,12}'''
+tags = ["healthcare", "pii"]
+
+[[rules]]
+id = "healthcare-ssn"
+description = "Social Security Number"
+regex = '''\b\d{3}-?\d{2}-?\d{4}\b'''
+tags = ["healthcare", "pii", "ssn"]
+
+[[rules]]
+id = "healthcare-dob"
+description = "Date of Birth patterns"
+regex = '''(?i)(birth.?date|dob|date.?of.?birth).{0,20}[:\s=].{0,10}(19|20)\d{2}[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])'''
+tags = ["healthcare", "pii"]
+
+# AWS Secrets
+[[rules]]
+id = "aws-access-key-id"
+description = "AWS Access Key ID"
+regex = '''AKIA[0-9A-Z]{16}'''
+tags = ["aws", "secret"]
+
+[[rules]]
+id = "aws-secret-access-key"
+description = "AWS Secret Access Key"
+regex = '''[A-Za-z0-9/+=]{40}'''
+tags = ["aws", "secret"]
+
+[[rules]]
+id = "aws-account-id"
+description = "AWS Account ID"
+regex = '''\b\d{12}\b'''
+tags = ["aws", "account"]
+
+# Database credentials
+[[rules]]
+id = "postgres-connection"
+description = "PostgreSQL connection string"
+regex = '''postgresql://[^:]+:[^@]+@[^/]+'''
+tags = ["database", "secret"]
+
+[[rules]]
+id = "database-password"
+description = "Database password in config"
+regex = '''(?i)(password|pwd|pass).{0,20}[:\s=].{0,10}[^\s]{8,}'''
+tags = ["database", "secret"]
+
+# Generic secrets
+[[rules]]
+id = "private-key"
+description = "Private key"
+regex = '''-----BEGIN (RSA |OPENSSH |DSA |EC |PGP )?PRIVATE KEY-----'''
+tags = ["secret", "key"]
+
+[[rules]]
+id = "api-key"
+description = "API Key"
+regex = '''(?i)(api.?key|apikey|secret.?key).{0,20}[:\s=].{0,10}[A-Za-z0-9]{20,}'''
+tags = ["secret", "api"]
+
+# File allowlist - these files are excluded from scanning
+[allowlist]
+description = "Allowlisted files"
+files = [
+    '''\.git/''',
+    '''\.venv/''',
+    '''node_modules/''',
+    '''\.pytest_cache/''',
+    '''__pycache__/''',
+    '''\.coverage''',
+    '''htmlcov/''',
+    '''\.env\.example''',
+    '''\.env\.template''',
+    '''test_data/mock_'''
+]
+
+# Path allowlist - specific patterns to ignore
+paths = [
+    '''tests/.*_test\.py''',
+    '''tests/fixtures/.*\.json''',
+    '''docs/examples/'''
+]
+
+# Regex allowlist - patterns to ignore even if they match rules
+regexes = [
+    '''example\.com''',
+    '''localhost''',
+    '''127\.0\.0\.1''',
+    '''test@test\.com''',
+    '''fake.*password''',
+    '''dummy.*key''',
+    '''placeholder''',
+    '''YOUR_.*_HERE''',
+    '''\*\*\*\*\*\*\*\*'''
+]
+
+# Entropy detection settings
+[allowlist.entropy]
+min = 3.5
+max = 8.0

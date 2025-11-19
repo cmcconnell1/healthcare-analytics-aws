@@ -1,0 +1,318 @@
+# Healthcare Analytics - Local Development Environment
+# This Docker Compose file sets up a complete local development environment
+# Includes PostgreSQL, MinIO (S3-compatible), Redis, and monitoring tools
+# Designed for cost-effective local development and testing
+
+version: '3.8'
+
+services:
+  # PostgreSQL Database - Mimics AWS RDS locally
+  # Used for storing healthcare analytics data and application metadata
+  postgres:
+    image: postgres:15-alpine
+    container_name: healthcare-postgres
+    restart: unless-stopped
+    environment:
+      # Database configuration for local development
+      POSTGRES_DB: healthcare_analytics
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: healthcare_dev_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"  # Expose PostgreSQL on standard port
+    volumes:
+      # Persist database data across container restarts
+      - postgres_data:/var/lib/postgresql/data
+      # Mount initialization scripts for sample data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - healthcare-network
+    healthcheck:
+      # Health check to ensure database is ready
+      test: ["CMD-SHELL", "pg_isready -U postgres -d healthcare_analytics"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "healthcare.service=database"
+      - "healthcare.environment=local"
+
+  # MinIO - S3-Compatible Object Storage for Local Development
+  # Replaces AWS S3 for local testing of data lake functionality
+  minio:
+    image: minio/minio:latest
+    container_name: healthcare-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      # MinIO access credentials (for local development only)
+      MINIO_ROOT_USER: healthcare_minio
+      MINIO_ROOT_PASSWORD: healthcare_minio_password
+    ports:
+      - "9000:9000"  # MinIO API
+      - "9001:9001"  # MinIO Console UI
+    volumes:
+      # Persist object storage data
+      - minio_data:/data
+    networks:
+      - healthcare-network
+    healthcheck:
+      # Health check for MinIO service
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    labels:
+      - "healthcare.service=object-storage"
+      - "healthcare.environment=local"
+
+  # MinIO Client - Automatically creates buckets and sets up policies
+  # Initializes the local S3-compatible storage with required buckets
+  minio-setup:
+    image: minio/mc:latest
+    container_name: healthcare-minio-setup
+    depends_on:
+      - minio
+    networks:
+      - healthcare-network
+    entrypoint: >
+      /bin/sh -c "
+      # Wait for MinIO to be ready
+      until /usr/bin/mc alias set minio http://minio:9000 healthcare_minio healthcare_minio_password; do
+        echo 'Waiting for MinIO to start...'
+        sleep 1
+      done
+
+      # Create required buckets for healthcare analytics
+      /usr/bin/mc mb minio/healthcare-data-local --ignore-existing
+      /usr/bin/mc mb minio/healthcare-scripts-local --ignore-existing
+      /usr/bin/mc mb minio/healthcare-logs-local --ignore-existing
+      /usr/bin/mc mb minio/healthcare-temp-local --ignore-existing
+      /usr/bin/mc mb minio/healthcare-athena-results-local --ignore-existing
+
+      # Set bucket policies for development access
+      /usr/bin/mc policy set public minio/healthcare-data-local
+      /usr/bin/mc policy set public minio/healthcare-scripts-local
+      /usr/bin/mc policy set public minio/healthcare-logs-local
+      /usr/bin/mc policy set public minio/healthcare-temp-local
+      /usr/bin/mc policy set public minio/healthcare-athena-results-local
+
+      echo 'MinIO setup completed successfully'
+      "
+    labels:
+      - "healthcare.service=storage-setup"
+      - "healthcare.environment=local"
+
+  # Redis - Caching and Session Storage
+  # Used for caching query results and session management
+  redis:
+    image: redis:7-alpine
+    container_name: healthcare-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      # Persist Redis data for development consistency
+      - redis_data:/data
+      # Custom Redis configuration for healthcare analytics
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    command: redis-server /usr/local/etc/redis/redis.conf
+    networks:
+      - healthcare-network
+    healthcheck:
+      # Health check for Redis
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    labels:
+      - "healthcare.service=cache"
+      - "healthcare.environment=local"
+
+  # Jupyter Lab - Interactive Development Environment
+  # Provides notebook interface for data exploration and analytics development
+  jupyter:
+    build:
+      context: .
+      dockerfile: docker/jupyter/Dockerfile
+    container_name: healthcare-jupyter
+    restart: unless-stopped
+    environment:
+      # Jupyter configuration
+      JUPYTER_ENABLE_LAB: "yes"
+      JUPYTER_TOKEN: "healthcare_dev_token"
+      # Database connection for notebooks
+      DATABASE_URL: "postgresql://postgres:healthcare_dev_password@postgres:5432/healthcare_analytics"
+      # MinIO connection for data access
+      MINIO_ENDPOINT: "minio:9000"
+      MINIO_ACCESS_KEY: "healthcare_minio"
+      MINIO_SECRET_KEY: "healthcare_minio_password"
+    ports:
+      - "8888:8888"  # Jupyter Lab interface
+    volumes:
+      # Mount project code for development
+      - .:/workspace
+      # Jupyter notebooks and data
+      - jupyter_data:/home/jovyan/work
+    depends_on:
+      - postgres
+      - minio
+      - redis
+    networks:
+      - healthcare-network
+    labels:
+      - "healthcare.service=development"
+      - "healthcare.environment=local"
+
+  # Healthcare Analytics Application
+  # Main application container for running the pipeline locally
+  healthcare-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: healthcare-app
+    restart: unless-stopped
+    environment:
+      # Application configuration for local development
+      ENVIRONMENT: "local"
+
+      # Database configuration
+      DB_HOST: "postgres"
+      DB_PORT: "5432"
+      DB_NAME: "healthcare_analytics"
+      DB_USERNAME: "postgres"
+      DB_PASSWORD: "healthcare_dev_password"
+
+      # Object storage configuration (MinIO)
+      AWS_ENDPOINT_URL: "http://minio:9000"
+      AWS_ACCESS_KEY_ID: "healthcare_minio"
+      AWS_SECRET_ACCESS_KEY: "healthcare_minio_password"
+      AWS_DEFAULT_REGION: "us-east-1"
+
+      # Bucket names for local development
+      DATA_BUCKET: "healthcare-data-local"
+      SCRIPTS_BUCKET: "healthcare-scripts-local"
+      LOGS_BUCKET: "healthcare-logs-local"
+
+      # Redis configuration
+      REDIS_URL: "redis://redis:6379"
+
+      # Development settings
+      LOG_LEVEL: "DEBUG"
+      ENABLE_DEBUG: "true"
+    ports:
+      - "8000:8000"  # Application API
+    volumes:
+      # Mount source code for hot reloading during development
+      - .:/app
+      # Mount logs directory
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+      - minio
+      - redis
+    networks:
+      - healthcare-network
+    command: >
+      sh -c "
+      # Wait for dependencies to be ready
+      until python -c \"import psycopg2; psycopg2.connect('postgresql://postgres:healthcare_dev_password@postgres:5432/healthcare_analytics')\"; do
+        echo 'Waiting for database...'
+        sleep 2
+      done
+
+      # Initialize database with sample data
+      python scripts/init_database.py --config config/local.json
+
+      # Start the application
+      python -m healthcare_analytics.cli --help
+      "
+    labels:
+      - "healthcare.service=application"
+      - "healthcare.environment=local"
+
+  # Grafana - Monitoring and Visualization Dashboard
+  # Provides monitoring dashboards for local development metrics
+  grafana:
+    image: grafana/grafana:latest
+    container_name: healthcare-grafana
+    restart: unless-stopped
+    environment:
+      # Grafana configuration
+      GF_SECURITY_ADMIN_PASSWORD: "healthcare_admin"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: "grafana-piechart-panel"
+    ports:
+      - "3000:3000"  # Grafana web interface
+    volumes:
+      # Persist Grafana data and dashboards
+      - grafana_data:/var/lib/grafana
+      # Pre-configured dashboards for healthcare analytics
+      - ./docker/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./docker/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    depends_on:
+      - postgres
+    networks:
+      - healthcare-network
+    labels:
+      - "healthcare.service=monitoring"
+      - "healthcare.environment=local"
+
+  # Prometheus - Metrics Collection
+  # Collects application and infrastructure metrics for monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: healthcare-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"  # Prometheus web interface
+    volumes:
+      # Prometheus configuration for healthcare metrics
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Persist metrics data
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    networks:
+      - healthcare-network
+    labels:
+      - "healthcare.service=metrics"
+      - "healthcare.environment=local"
+
+# Named volumes for data persistence across container restarts
+volumes:
+  postgres_data:
+    driver: local
+    labels:
+      - "healthcare.volume=database"
+  minio_data:
+    driver: local
+    labels:
+      - "healthcare.volume=object-storage"
+  redis_data:
+    driver: local
+    labels:
+      - "healthcare.volume=cache"
+  jupyter_data:
+    driver: local
+    labels:
+      - "healthcare.volume=notebooks"
+  grafana_data:
+    driver: local
+    labels:
+      - "healthcare.volume=monitoring"
+  prometheus_data:
+    driver: local
+    labels:
+      - "healthcare.volume=metrics"
+
+# Custom network for service communication
+networks:
+  healthcare-network:
+    driver: bridge
+    labels:
+      - "healthcare.network=main"
